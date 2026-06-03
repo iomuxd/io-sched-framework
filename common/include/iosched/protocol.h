@@ -24,6 +24,12 @@
 #define STATUS_ERR_CRC          0x03
 #define STATUS_ERR_DEV_TIMEOUT  0x04
 
+// Device IDs (the DEV field on the wire). Firmware mirrors these in
+// firmware/devices.h since the Arduino sketch can't include this header.
+#define DEV_LED     0x01
+#define DEV_CDS     0x02
+#define DEV_SERVO   0x03
+
 /** UART frame: 8-byte fixed-size packet for serial communication */
 typedef struct __attribute__((packed)) {
     /** Start of frame (UART_SOF: 0xAA) */
