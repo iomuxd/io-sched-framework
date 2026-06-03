@@ -101,8 +101,9 @@ static void release_due(request_queue_t *q, const task_t *tasks, int n,
     for (;;) {
         int tmin = -1;
         for (int t = 0; t < n; t++)
-            if (next_release[t] <= upto && next_release[t] < horizon)
-                if (tmin < 0 || next_release[t] < next_release[tmin]) tmin = t;
+            if (next_release[t] <= upto && next_release[t] < horizon &&
+                (tmin < 0 || next_release[t] < next_release[tmin]))
+                tmin = t;
         if (tmin < 0) break;
 
         int64_t rel = next_release[tmin];
@@ -187,8 +188,8 @@ static void crit_agg(const task_t *tk, const stat_t *st, int n,
         cj += st[t].jobs; cm += st[t].misses;
         if (st[t].max_resp > mx) mx = st[t].max_resp;
     }
-    *miss_pct = cj ? 100.0 * cm / cj : 0.0;
-    *max_ms   = mx / 1000.0;
+    if (miss_pct) *miss_pct = cj ? 100.0 * cm / cj : 0.0;
+    if (max_ms)   *max_ms   = mx / 1000.0;
 }
 
 /* ===== mode 1: single operating point, all six policies =================== */
@@ -196,6 +197,7 @@ static void crit_agg(const task_t *tk, const stat_t *st, int n,
 static const uint8_t ALL_POLICIES[] = {
     POLICY_FIFO, POLICY_PRI, POLICY_SJF, POLICY_SRTF, POLICY_EDF, POLICY_RR
 };
+static const char *ALL_NAMES[] = { "fifo", "priority", "sjf", "srtf", "edf", "round_robin" };
 #define NPOL ((int)(sizeof(ALL_POLICIES) / sizeof(ALL_POLICIES[0])))
 
 static void run_point(void) {
@@ -230,11 +232,9 @@ static void run_point(void) {
     for (int p = 0; p < NPOL; p++) {
         stat_t st[MAX_TASKS];
         simulate(ALL_POLICIES[p], TASKS, N, HZ, 0xC0FFEE, st);
-        double cmiss, cmax; crit_agg(TASKS, st, N, &cmiss, &cmax);
-        sched_policy_t meta = make_policy(ALL_POLICIES[p]);
-        if (meta.destroy) meta.destroy(meta.ctx);
+        double cmax; crit_agg(TASKS, st, N, NULL, &cmax);
         printf("  %-12s | %8ld %8ld %8ld %8ld | %6.1fms\n",
-               meta.name, st[0].misses, st[1].misses, st[2].misses, st[3].misses,
+               ALL_NAMES[p], st[0].misses, st[1].misses, st[2].misses, st[3].misses,
                cmax);
     }
     printf("\n  critMax = worst-case response of critical classes (control+emergency)\n");

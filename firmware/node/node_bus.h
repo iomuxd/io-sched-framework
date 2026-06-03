@@ -28,8 +28,11 @@
 #define BUS_CLASS_TELEMETRY 0x02
 #define BUS_CLASS_BULK      0x03
 
-/* 8-byte fixed frame: SOF|SRC|KLASS|SEQ|PAYLOAD(2)|CRC|EOF */
-typedef struct {
+/* 8-byte fixed frame: SOF|SRC|KLASS|SEQ|PAYLOAD(2)|CRC|EOF.
+ * packed to match the canonical bus.h definition (the firmware never memcpy's
+ * this to the wire — it serialises field-by-field — but keep the types identical
+ * to the mirror so the two cannot silently diverge). */
+typedef struct __attribute__((packed)) {
     uint8_t  sof;
     uint8_t  src;
     uint8_t  klass;

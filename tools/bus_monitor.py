@@ -121,12 +121,13 @@ def main():
                     continue
                 if logf:
                     logf.write(line + "\n")
-                    logf.flush()
                 stats.feed(line)
             now = time.time()
             if now - last >= args.interval:
                 print("\033[2J\033[H", end="")   # clear screen
                 print(stats.render())
+                if logf:
+                    logf.flush()                 # flush once per refresh, not per line
                 last = now
     except KeyboardInterrupt:
         print("\n" + stats.render())
