@@ -2,9 +2,13 @@
 #define NODE_BUS_H
 
 /*
- * Mirror of common/include/iosched/bus.h for the Arduino build.
- * Keep these constants in sync with the canonical header. (The Arduino sketch
- * does not share the project include path, same as devices.h <-> protocol.h.)
+ * Mirror of common/include/iosched/bus.h for the Arduino build. Keep these
+ * constants in sync with the canonical header (the Arduino sketch does not share
+ * the project include path, same as devices.h <-> protocol.h).
+ *
+ * Deliberate divergence: slot timing here is in MILLISECONDS (BUS_SLOT_MS, to
+ * match the firmware's rtos_now_ms() clock); the canonical bus.h uses
+ * MICROSECONDS (BUS_SLOT_US = 12000). Same physical values, different units.
  */
 
 #include <stdint.h>
@@ -49,7 +53,9 @@ typedef struct __attribute__((packed)) {
 #define BUS_BIT_US       (1000000UL / BUS_BITRATE)   /* ~104 us */
 #define BUS_SLOT_MS      12U                          /* per-slot duration  */
 #define BUS_SLOTS        8U                           /* slots / slotframe  */
-#define BUS_SLOTFRAME_MS (BUS_SLOT_MS * BUS_SLOTS)    /* 96 ms              */
+/* default slotframe; node.ino recomputes the live value from the Pi-pushed
+ * g_nslots * g_slotms at runtime, so this constant is informational only. */
+#define BUS_SLOTFRAME_MS (BUS_SLOT_MS * BUS_SLOTS)    /* 96 ms */
 
 /* The physical bus pin (open-drain wire). D2 = INT0-capable; chosen so the
  * stretch-goal arbitration mode can use the external interrupt later. */

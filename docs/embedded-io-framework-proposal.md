@@ -1,3 +1,31 @@
+> ## 문서 상태 안내 (이후 발전 / 피벗)
+>
+> **이 문서는 프로젝트의 최초(v1) 제안서이며, 당시의 동기와 설계 의도를 역사적 기록으로 보존하기 위한 것이다.** 아래 본문은 처음 구상한 "단일 아두이노를 여러 앱이 공유하는 중앙 데몬" 모델을 설명한다. 그러나 이후 프로젝트는 아래와 같이 발전·피벗했으므로, **이 문서만으로 현재 시스템 전체를 설명한다고 오해해서는 안 된다.** 최신 설계는 `docs/realtime-bus-design.md`(실시간 버스), `docs/wiring-guide.md`(배선), `docs/uart-protocol-spec.md`(USB UART v1), `docs/ipc-protocol-spec.md`(앱↔데몬 IPC), 그리고 `README.md`를 함께 참고하라.
+>
+> ### 발전 단계 요약
+>
+> 1. **v1 — 중앙 데몬 + 점대점 UART (이 문서):** 라즈베리파이의 데몬(`ioschedd`)이 하나의 아두이노와 점대점 UART로 연결되고, 여러 클라이언트 앱의 요청을 스케줄링 정책으로 정렬해 순서대로 디스패치한다. 이 계층은 지금도 그대로 살아 있으며, 전체 시스템의 1계층(Tier-1)이 되었다.
+>
+> 2. **v2 — 분산 결정론적 단일선 TDMA 필드 버스:** 여러 아두이노 노드가 **하나의 오픈드레인 와이어**(D2, 공통 GND, 10k 풀업 1개)를 공유한다. RS-485을 쓰지 않고 소프트웨어 비트뱅 UART(9600 8N1)로 구현했다. 시간이 슬롯(slot)/슬롯프레임(slotframe)으로 나뉘고, 코디네이터가 비콘(beacon)으로 시각을 동기화하면 각 노드는 자기 슬롯에서만 송신하므로 충돌이 구조적으로 발생하지 않는다(TDMA). 라즈베리파이는 **전기적으로 이 버스 위에 있지 않으며**, USB 사이드채널로 제어 평면(control plane) 역할만 한다(`tools/bus_config.py`가 TDMA 슬롯 스케줄을 계산해 CFG로 푸시; 8초 내 미수신 시 컴파일된 기본값으로 폴백). 버스 프레임 정의는 `common/include/iosched/bus.h`에 있다.
+>
+> 3. **통합 2계층(Two-Tier) 구조 (현재):** 두 계층을 하나로 합쳤다.
+>    - **Tier-1 (라즈베리파이, 스케줄링):** 앱 → 데몬(`ioschedd`)이 정책으로 처리 순서를 정함 → USB로 v1 UART 프레임을 **한 번에 하나씩** 전송.
+>    - **Tier-2 (게이트웨이 펌웨어):** **코디네이터** 아두이노가 데몬에게는 기존 v1 UART 슬레이브로 보이지만, 실제로는 게이트웨이다. **로컬 디바이스**(코디네이터의 LED D8, SERVO D9)는 자기가 직접 실행하고, **원격 디바이스**(팔로워의 CdS A0)는 단일선 버스를 통해 **팔로워(follower)** 노드로 전달(LIN 방식 반이중 CMD/RESP 교환)한 뒤 결과를 다시 데몬으로 중계한다. 역할은 컴파일 타임에 고정된다(기본=coordinator, `-DROLE_FOLLOWER`=follower).
+>
+> ### 현재 구현과 이 문서의 차이 (정정)
+>
+> - **정책은 런타임에 교체되지 않는다.** 아래 본문에는 "런타임에 정책을 교체"한다고 적혀 있으나, 실제 구현에서는 **데몬 시작 시 argv로 한 번 선택**된다(`ioschedd <port> <policy>`, `daemon/src/main.c`). 시작 후에는 교체할 수 없다.
+> - **모든 정책이 구현되어 있다.** FIFO, 우선순위(priority), SJF, SRTF, EDF, 라운드로빈(rr) 6종 모두 `daemon/src/policy/`에 구현되어 있다(이 설정에서 SRTF는 서비스 시간이 균일하므로 설계상 SJF와 동일하게 동작한다).
+> - **하드웨어:** 아두이노 Uno 2대 + 라즈베리파이. RS-485 없음. 버스는 D2 위의 단일 오픈드레인 와이어, 공통 GND, 10k 풀업 1개.
+> - **펌웨어 구성:** `firmware/firmware.ino`+`devices.c/.h`(v1 UART 슬레이브, LED D8 / SERVO D9 / CdS A0), `firmware/node/`(Timer2 기반 EDF RTOS + TDMA 슬롯 버스를 갖춘 자율 노드), `firmware/gateway/`(2계층 게이트웨이/팔로워), `firmware/bustest/`·`firmware/btntest/`(진단용).
+> - **프로토콜:** 앱↔데몬 IPC는 변경 없음(`docs/ipc-protocol-spec.md` v0.3). USB UART v1 8바이트 프레임도 유지(`docs/uart-protocol-spec.md` v0.1). 버스는 별도의 8바이트 TDMA 프레임(`docs/realtime-bus-design.md`).
+> - **빌드:** **CMake가 아니라 Makefile**만 사용한다(타깃: all, sim, sweep, sweep2, bench, test). `compile_flags.txt`는 에디터 도구용이다. 아래 본문의 "Make / CMake"는 v1 당시의 미정 상태를 반영한 것이다.
+> - **시뮬레이션·실험:** `sim/bus_sim.c`는 실제 데몬 정책 코드를 링크해 부하 스윕을 돌리며, 우선순위는 과부하에서 안정적인 반면 EDF 등은 붕괴하는 경향을 보인다. `tools/`의 온하드웨어 정책 실험은 priority/edf가 긴급 클라이언트의 지연을 약 2.3배 줄임을 보인다.
+>
+> *— 이하 원문(v1 제안서)은 역사적 기록으로 그대로 보존한다. —*
+>
+> ---
+
 # I/O 스케줄링 프레임워크: 다중 애플리케이션을 위한 아두이노 하드웨어 추상화
 
 ## 한 줄 요약
@@ -139,3 +167,4 @@ io_disconnect(handle);                           // 연결 종료
 | 개발 언어 | C (데몬, 라이브러리), C/C++ (아두이노 펌웨어) |
 | 빌드 | Make / CMake |
 | OS | Raspberry Pi OS (Linux) |
+

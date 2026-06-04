@@ -90,10 +90,10 @@ void softbus_send_frame(bus_frame_t *f) {
     buf[6] = f->crc;
     buf[7] = f->eof;
 
-    /* Interrupts stay ENABLED: the 1 ms Timer2 tick must keep running or the
-     * slot clock would lose ~8 ms per frame. The tick ISR is a few us — far
-     * shorter than the 104 us bit period — so the added jitter is negligible
-     * and mid-bit RX sampling absorbs it. */
+    /* tx_byte() disables interrupts around each byte's bit timing: this build
+     * has no Timer2 tick to keep alive, and the daemon is quiescent on USB
+     * mid-frame, so jitter-free timing is worth the brief IRQ-off window.
+     * See the file-top NOTE on the deliberate divergence from node/softbus.cpp. */
     for (uint8_t i = 0; i < BUS_FRAME_SIZE; i++) tx_byte(buf[i]);
 }
 
@@ -102,8 +102,9 @@ int8_t softbus_recv_frame(bus_frame_t *f, uint32_t timeout_us) {
 
     /* The first byte uses the caller's timeout (line may be idle). Once a frame
      * has started, the remaining bytes must arrive back-to-back, so give them a
-     * tight per-byte timeout (~2 byte times). Interrupts stay enabled (see the
-     * note in softbus_send_frame). */
+     * tight per-byte timeout (~2 byte times). rx_byte() keeps IRQs on only while
+     * waiting for the start edge (so micros() runs), then disables them across
+     * the bit sampling — see the file-top NOTE. */
     int8_t ok = rx_byte(&buf[0], timeout_us);
     if (ok) {
         for (uint8_t i = 1; i < BUS_FRAME_SIZE && ok; i++)
