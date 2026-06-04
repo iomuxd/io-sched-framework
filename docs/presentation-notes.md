@@ -3,8 +3,8 @@
 ## 주제
 
 **여러 아두이노(MCU)가 한 가닥 전선을 시간분할(TDMA)로 충돌 없이 공유하고, 라즈베리파이가
-그 위에서 정책 기반으로 I/O 요청을 스케줄링하는 결정론적 필드버스 시스템.**
-산업용 시간트리거드 필드버스(LIN/CAN, TSN의 scheduled traffic)를 학부 하드웨어로 축소 재현한 것.
+그 위에서 정책 기반으로 I/O 요청을 스케줄링하는 deterministic 필드버스 시스템.**
+산업용 time-triggered 필드버스(LIN/CAN, TSN의 scheduled traffic)를 학부 하드웨어로 축소 재현한 것.
 
 ### 시스템 구조 (2계층)
 
