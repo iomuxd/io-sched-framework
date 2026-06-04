@@ -150,7 +150,7 @@ There are three protocols, each with its own spec under `docs/`.
    pivots.
 
 2. **UART v1** (`common/include/iosched/protocol.h`, spec
-   `docs/uart-protocol-spec.md` v0.1) — daemon ↔ Arduino over USB. Fixed 8-byte
+   `docs/uart-protocol-spec.md` v0.2) — daemon ↔ Arduino over USB. Fixed 8-byte
    frame `SOF(0xAA) | SEQ | CMD | DEV | PAYLOAD(2B) | CRC-8 | EOF(0x55)`,
    CRC-8-CCITT (poly 0x07). Used by both `firmware.ino` and the USB side of
    `gateway.ino`, so the daemon is identical whether it talks to a v1 slave or
@@ -200,10 +200,10 @@ Timer2 ISR running to keep the TDMA slot clock).
 Specs and design notes live in `docs/` and are written in **Korean**:
 
 - `ipc-protocol-spec.md` (v0.3) — IPC messages, binary formats, status codes
-- `uart-protocol-spec.md` (v0.1) — UART v1 frame, CRC polynomial, timeouts, retry
-- `realtime-bus-design.md` — single-wire TDMA bus design (PHY, MAC, framing)
+- `uart-protocol-spec.md` (v0.2) — UART v1 frame, CRC polynomial, timeouts, retry
+- `realtime-bus-design.md` (v0.3) — single-wire TDMA bus design (PHY, MAC, framing)
 - `wiring-guide.md` — board wiring, the bus pull-up, role assignment
-- `embedded-io-framework-proposal.md` — original v1 motivation and rationale
+- `presentation-notes.md` — topic and results summary
 
 ## Conventions
 
