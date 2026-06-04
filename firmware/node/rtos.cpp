@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include "rtos.h"
 
-#define MAX_TASKS 8
+#define MAX_TASKS 16
 
 typedef struct {
     task_fn_t fn;
