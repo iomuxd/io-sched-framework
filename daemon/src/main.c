@@ -98,6 +98,16 @@ int main(int argc, char *argv[]) {
         sched_dispatch(&sched);
     }
 
+    /* On shutdown print the scheduling metrics — this is the measurement that
+     * lets us compare policies under identical load. avg_turnaround is the mean
+     * time a request spent from arrival to completion (queueing + service). */
+    double avg_ms = sched.total_reqs
+                  ? (double)sched.total_wait_us / sched.total_reqs / 1000.0 : 0.0;
+    fprintf(stderr,
+            "\nioschedd: policy=%s  reqs=%u  avg_turnaround=%.3f ms  total=%llu us\n",
+            policy.name, sched.total_reqs, avg_ms,
+            (unsigned long long)sched.total_wait_us);
+
     ch_destroy(&ch);
     sched_destroy(&sched);
     dev_reg_destroy(&reg);

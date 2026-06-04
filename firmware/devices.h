@@ -19,10 +19,12 @@ extern "C" {
 #define DEV_CDS    0x02
 #define DEV_SERVO  0x03
 
-/* Pin assignments. */
-#define LED_PIN    9
+/* Pin assignments. Matched to board A's physical wiring (servo D9, an LED on
+ * D8); CDS reads A0 (floats if no photoresistor on this board — fine, the v1
+ * baseline only needs a valid round-trip to measure scheduling). */
+#define LED_PIN    8
 #define CDS_PIN    A0
-#define SERVO_PIN  10
+#define SERVO_PIN  9
 
 /* LED: digital output. */
 void     dev_led_init(void);
