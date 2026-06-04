@@ -6,12 +6,12 @@ dispatch order with a pluggable **scheduling policy** (FIFO, Priority, SJF,
 SRTF, EDF, Round-Robin). The policy is chosen once at daemon startup — it is
 **not** runtime-swappable. On the **Arduino** side, a coordinator board acts as
 a gateway: it executes local devices itself, or forwards remote-device requests
-over a single-wire deterministic field bus to a follower board.
+over a single-wire deterministic field bus to a node board.
 
 ```
 apps ──(Unix socket, IPC)──> ioschedd ──(USB, UART v1)──> COORDINATOR Arduino
                               (Tier 1:                     ├─ local devices (LED, servo)
-                               policy                      └─(single-wire TDMA/LIN bus)─> FOLLOWER Arduino
+                               policy                      └─(single-wire TDMA/LIN bus)─> NODE Arduino
                                scheduling)                                                 (remote devices, e.g. CdS)
 ```
 
@@ -107,7 +107,7 @@ io-sched-framework/
 │   │   ├── softbus.cpp/.h            #   TDMA slot engine + beacon time-sync; configured by
 │   │   └── node_bus.h                #   tools/bus_config.py (compiled defaults after 8 s)
 │   ├── gateway/                      # the two-tier gateway (role fixed at compile time)
-│   │   ├── gateway.ino               #   default = coordinator; -DROLE_FOLLOWER = follower
+│   │   ├── gateway.ino               #   default = coordinator; -DROLE_NODE = node
 │   │   ├── softbus.cpp/.h            #   COPY of node/softbus that disables IRQs around the
 │   │   └── node_bus.h                #   bit-timing windows (no Timer2 here) — see note below
 │   └── bustest/bustest.ino           # standalone bus-PHY diagnostic (ROLE_SENDER/RECEIVER)
@@ -131,7 +131,7 @@ io-sched-framework/
 | Sketch | Local devices and pins |
 | --- | --- |
 | `firmware.ino` (v1 slave) | LED D8, SERVO D9, CdS A0 |
-| `gateway.ino` (coordinator) | LED D8, SERVO D9; remote `DEV_CDS` forwarded to follower (A0) |
+| `gateway.ino` (coordinator) | LED D8, SERVO D9; remote `DEV_CDS` forwarded to node (A0) |
 | `node.ino` (TDMA node, full superset) | button D3, stepper (ULN2003) D4–D7, LED_FAST D8, SERVO D9, RELAY D10, BUZZER (active) D11, LED_SLOW D12, MISS_LED D13, CdS A0, TEMP (LM35) A1; bus on D2 |
 
 One firmware drives the whole superset; attach any subset to either board —
@@ -170,9 +170,9 @@ There are three protocols, each with its own spec under `docs/`.
 
 - **Coordinator** (default build, board A) — presents the v1 UART slave protocol
   to the daemon over USB. Local requests (LED D8, servo D9) are executed in
-  place. A remote request (`DEV_CDS`) is forwarded over the bus to the follower,
+  place. A remote request (`DEV_CDS`) is forwarded over the bus to the node,
   which executes it; the coordinator relays the result back to the daemon.
-- **Follower** (`-DROLE_FOLLOWER`, board B) — always listening on the bus;
+- **Node** (`-DROLE_NODE`, board B) — always listening on the bus;
   executes the forwarded request (CdS on A0) and replies.
 
 `gateway/softbus.cpp` is a deliberate fork of `node/softbus.cpp`: because the

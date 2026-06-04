@@ -5,7 +5,7 @@
 이 프로젝트는 **펌웨어를 두 가지로** 쓸 수 있고, 배선은 **두 모드가 거의 동일**하다.
 
 - **(a) 자율 TDMA 모드** — `firmware/node/node.ino`. 각 보드가 작은 실시간 커널(Timer2 EDF)로 여러 로컬 디바이스를 멀티플렉싱하면서, 단일선 버스를 TDMA 슬롯으로 나눠 쓴다. Pi는 `tools/bus_config.py`로 슬롯 스케줄을 계산해 USB로 밀어 넣는 **제어 평면**일 뿐 버스에는 전기적으로 올라가지 않는다.
-- **(b) 2계층 게이트웨이 모드** — `firmware/gateway/gateway.ino`. 앱 → 데몬(`ioschedd`, 정책 스케줄링) → USB v1 UART → **코디네이터** 아두이노. 코디네이터는 로컬 디바이스는 직접 실행하고, 원격 디바이스 요청은 단일선 버스로 **팔로워**에게 LIN식 반이중 CMD/RESP로 전달한 뒤 결과를 데몬에 되돌려준다. 여기서도 Pi는 버스에 없고 USB 사이드채널만 쓴다.
+- **(b) 2계층 게이트웨이 모드** — `firmware/gateway/gateway.ino`. 앱 → 데몬(`ioschedd`, 정책 스케줄링) → USB v1 UART → **코디네이터** 아두이노. 코디네이터는 로컬 디바이스는 직접 실행하고, 원격 디바이스 요청은 단일선 버스로 **노드**에게 LIN식 반이중 CMD/RESP로 전달한 뒤 결과를 데몬에 되돌려준다. 여기서도 Pi는 버스에 없고 USB 사이드채널만 쓴다.
 
 두 모드 모두 버스 물리계층(D2 단일선 + 공통 GND + 10kΩ 풀업 하나)은 **완전히 같다**. 디바이스를 어디까지 다느냐만 다르다.
 
@@ -84,9 +84,9 @@
 |---|---|---|---|
 | A (코디네이터, 기본 빌드) | 로컬 직접 실행 | LED | **D8** (`DEV_LED`) |
 | | 로컬 직접 실행 | 서보 | **D9** (`DEV_SERVO`) |
-| B (팔로워, `-DROLE_FOLLOWER`) | 버스 너머 원격 | CDS | **A0** (`DEV_CDS`) |
+| B (노드, `-DROLE_NODE`) | 버스 너머 원격 | CDS | **A0** (`DEV_CDS`) |
 
-- 코디네이터(A)가 `DEV_CDS` 요청을 받으면 직접 읽지 않고 **버스로 팔로워(B)에 전달**, B가 A0를 읽어 응답하면 A가 데몬에 중계한다.
+- 코디네이터(A)가 `DEV_CDS` 요청을 받으면 직접 읽지 않고 **버스로 노드(B)에 전달**, B가 A0를 읽어 응답하면 A가 데몬에 중계한다.
 - 버스 배선(D2/GND/풀업)은 §1과 동일.
 
 ---
@@ -107,7 +107,7 @@
 
 ### 4-1. 플래시 (파이에서)
 
-**두 보드에 똑같은 `node.ino`를 올린다.** 역할(coordinator/follower)과 슬롯은 **펌웨어를 고치지 않고** 부팅 시 파이가 CFG로 정한다 — 그래서 `#define NODE_ID`를 손댈 필요가 없다(그런 매크로도 없다). 파이가 8초 안에 CFG를 안 보내면 노드는 **컴파일 기본값**으로 폴백한다(개발용: 기본 ID는 `BUS_NODE_COORD`=0).
+**두 보드에 똑같은 `node.ino`를 올린다.** 역할(coordinator/node)과 슬롯은 **펌웨어를 고치지 않고** 부팅 시 파이가 CFG로 정한다 — 그래서 `#define NODE_ID`를 손댈 필요가 없다(그런 매크로도 없다). 파이가 8초 안에 CFG를 안 보내면 노드는 **컴파일 기본값**으로 폴백한다(개발용: 기본 ID는 `BUS_NODE_COORD`=0).
 
 ```
 arduino-cli compile --fqbn arduino:avr:uno firmware/node
@@ -138,16 +138,16 @@ python3 tools/bus_config.py /dev/ttyACM0 /dev/ttyACM1 --monitor
 
 ### 5-1. 플래시 (파이에서)
 
-게이트웨이 모드는 **역할이 컴파일 타임에 고정**된다. 기본 빌드 = 코디네이터, `-DROLE_FOLLOWER` = 팔로워.
+게이트웨이 모드는 **역할이 컴파일 타임에 고정**된다. 기본 빌드 = 코디네이터, `-DROLE_NODE` = 노드.
 
 ```
 # 보드 A = 코디네이터 (기본)
 arduino-cli compile --fqbn arduino:avr:uno firmware/gateway
 arduino-cli upload  --fqbn arduino:avr:uno -p /dev/ttyACM0 firmware/gateway
 
-# 보드 B = 팔로워 (-DROLE_FOLLOWER)
+# 보드 B = 노드 (-DROLE_NODE)
 arduino-cli compile --fqbn arduino:avr:uno \
-    --build-property "build.extra_flags=-DROLE_FOLLOWER" firmware/gateway
+    --build-property "build.extra_flags=-DROLE_NODE" firmware/gateway
 arduino-cli upload  --fqbn arduino:avr:uno -p /dev/ttyACM1 firmware/gateway
 ```
 
@@ -163,7 +163,7 @@ make                                 # ioschedd, 예제, 라이브러리 빌드 
 - 정책: `fifo`, `priority`, `edf`, `rr`(=`round_robin`), `sjf`, `srtf`. 모르는 이름이면 경고 후 fifo로 폴백. 이 환경에선 SRTF==SJF.
 - 앱은 유닉스 소켓으로 데몬에 요청하고, 데몬이 정책으로 디스패치 순서를 정해 v1 UART로 코디네이터에 한 번에 하나씩 보낸다.
   - `DEV_LED`(D8), `DEV_SERVO`(D9): 코디네이터가 **로컬 직접** 실행.
-  - `DEV_CDS`(A0): 코디네이터가 **버스로 팔로워에 전달** → 팔로워가 읽어 응답 → 코디네이터가 데몬에 중계.
+  - `DEV_CDS`(A0): 코디네이터가 **버스로 노드에 전달** → 노드가 읽어 응답 → 코디네이터가 데몬에 중계.
 - 종료(SIGINT)하면 누적 요청 수와 총 대기시간(us)을 출력한다.
 
 > 게이트웨이의 `softbus.cpp`는 `node/softbus.cpp`의 **의도적 분기 버전**이다: 여기엔 Timer2 커널 틱이 없으므로 비트 타이밍 구간에서 인터럽트를 끈다(연속 부하에서 프레임 깨짐 방지). 두 파일은 이 IRQ 차이 외엔 같게 유지한다. 아두이노는 스케치 디렉터리 안의 소스만 컴파일하므로 공유 대신 복사본을 둔다.
@@ -184,9 +184,9 @@ make sweep    # sweep.png 생성 — 과부하에서 priority는 평탄, EDF 등
 ## 7. 안 되면 (트러블슈팅)
 
 - **프레임이 깨짐/안 옴**: `firmware/<node|gateway>/node_bus.h`의 `BUS_BITRATE`를 낮춰라(예: 4800). 소프트 비트뱅이라 9600이 빡빡할 수 있다 — 느릴수록 안정적. TDMA 모드면 `BUS_SLOT_MS`도 비례해 늘릴 것.
-- **(TDMA) follower가 동기 안 됨**: coordinator가 먼저 켜져 비콘을 쏘고 있어야 한다. 전원/부팅 순서 확인. `bus_config.py`의 CFG 확인 에코가 떴는지 확인.
+- **(TDMA) node가 동기 안 됨**: coordinator가 먼저 켜져 비콘을 쏘고 있어야 한다. 전원/부팅 순서 확인. `bus_config.py`의 CFG 확인 에코가 떴는지 확인.
 - **(TDMA) 노드가 컴파일 기본값으로 감**: 부팅 후 8초 안에 파이가 CFG를 못 보냄. `bus_config.py`를 노드 리셋 직후 실행했는지, 포트 순서가 맞는지 확인.
-- **(게이트웨이) DEV_CDS만 타임아웃**: 버스/풀업/GND 공통 확인, 팔로워가 `-DROLE_FOLLOWER`로 올라갔는지 확인.
+- **(게이트웨이) DEV_CDS만 타임아웃**: 버스/풀업/GND 공통 확인, 노드가 `-DROLE_NODE`로 올라갔는지 확인.
 - **(게이트웨이) 데몬이 포트를 못 엶**: 기본 포트가 `/dev/ttyUSB0`이다. 우노는 `/dev/ttyACM0`이므로 인자로 명시.
 - **버스가 계속 LOW**: 풀업(10kΩ) 연결 확인, GND 공통 확인.
 - **servo 떨림(TDMA)**: 버스 송신(~8ms 블로킹)이 control 태스크를 잠깐 밀어서 생기는 지터 — 정상이며 측정 대상(보고서의 실시간 분석 포인트).

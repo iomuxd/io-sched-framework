@@ -34,8 +34,8 @@ void     rtos_init(void);          /* configure Timer2 for the 1 ms tick     */
 void     rtos_run(void);           /* scheduler loop — never returns          */
 uint32_t rtos_now_ms(void);        /* monotonic ms since rtos_init            */
 
-/* Force the millisecond clock to `now_ms`. Used by a follower node to align its
- * slot phase to the coordinator's beacon (time sync / drift correction). */
+/* Force the millisecond clock to `now_ms`. Used by a non-coordinator node to
+ * align its slot phase to the coordinator's beacon (time sync / drift correction). */
 void     rtos_resync(uint32_t now_ms);
 
 /* Per-task bookkeeping for telemetry / the bus monitor. */

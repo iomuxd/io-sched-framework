@@ -7,14 +7,14 @@
  *   to the daemon, but is really a GATEWAY onto the single-wire bus:
  *     - local device  (LED, servo on board A)  -> executed here, reply on USB
  *     - remote device (CdS on board B)          -> forwarded over the bus to the
- *       FOLLOWER, which executes it and answers; the coordinator relays the
+ *       NODE, which executes it and answers; the coordinator relays the
  *       result back to the daemon on USB.
  *
  * The bus uses a half-duplex master/slave exchange (LIN-style): the coordinator
- * sends a CMD frame then listens; the follower is always listening, executes,
+ * sends a CMD frame then listens; the node is always listening, executes,
  * and sends a RESP frame. No TDMA/time-sync needed for request/response.
  *
- * Role is fixed at compile time: build with -DROLE_FOLLOWER for the follower
+ * Role is fixed at compile time: build with -DROLE_NODE for the node
  * (board B); the default build is the coordinator/gateway (board A).
  *
  * Same v1 wire format as firmware/firmware.ino so the daemon is UNCHANGED:
@@ -40,7 +40,7 @@
 #define STATUS_ERR_DEV_TIMEOUT  0x04
 
 #define DEV_LED         0x01      /* local on coordinator (D8)  */
-#define DEV_CDS         0x02      /* remote on follower  (A0)   */
+#define DEV_CDS         0x02      /* remote on node  (A0)   */
 #define DEV_SERVO       0x03      /* local on coordinator (D9)  */
 
 #define LED_PIN         8
@@ -53,7 +53,7 @@
 /* CMD payload  = (cmd<<14) | (dev<<11) | (val & 0x7FF)
  * RESP payload = value;  status carried in klass low nibble (0 = OK)         */
 
-static uint8_t g_coord = 1;       /* 1 = coordinator/gateway, 0 = follower    */
+static uint8_t g_coord = 1;       /* 1 = coordinator/gateway, 0 = node    */
 static Servo   servo;
 
 /* ===== shared v1 frame helpers (USB) ===================================== */
@@ -89,8 +89,8 @@ static void v1_reply(uint8_t seq, uint8_t dev, uint8_t status, uint16_t payload)
 
 /* ===== coordinator: forward a remote request over the bus ================ */
 
-/* Send CMD to the follower, wait for its RESP. Returns true on success and
- * writes the status + value. timeout covers the follower's processing. */
+/* Send CMD to the node, wait for its RESP. Returns true on success and
+ * writes the status + value. timeout covers the node's processing. */
 static bool bus_request(uint8_t seq, uint8_t cmd, uint8_t dev, uint16_t val,
                         uint8_t *out_status, uint16_t *out_val) {
     bus_frame_t f;
@@ -102,7 +102,7 @@ static bool bus_request(uint8_t seq, uint8_t cmd, uint8_t dev, uint16_t val,
                            (val & 0x07FF));
     softbus_send_frame(&f);                /* ~8.3 ms, then we listen         */
 
-    /* The follower processes (~hundreds of us) then replies; give it room. */
+    /* The node processes (~hundreds of us) then replies; give it room. */
     for (uint8_t tries = 0; tries < 3; tries++) {
         int8_t r = softbus_recv_frame(&f, 30000UL);   /* 30 ms window         */
         if (r == 1 && (f.klass & BUS_KIND_MASK) == BUS_KIND_RESP && f.seq == seq) {
@@ -110,7 +110,7 @@ static bool bus_request(uint8_t seq, uint8_t cmd, uint8_t dev, uint16_t val,
             *out_val    = f.payload;
             return true;
         }
-        if (r == 0) break;                 /* idle line: follower not answering*/
+        if (r == 0) break;                 /* idle line: node not answering*/
     }
     return false;
 }
@@ -147,9 +147,9 @@ static void coord_handle(const uint8_t *fr) {
     }
 }
 
-/* ===== follower: answer bus commands ===================================== */
+/* ===== node: answer bus commands ===================================== */
 
-static void follower_serve(void) {
+static void node_serve(void) {
     bus_frame_t f;
     int8_t r = softbus_recv_frame(&f, 200000UL);   /* 200 ms listen windows   */
     if (r != 1) return;
@@ -177,9 +177,9 @@ void setup() {
     Serial.begin(115200);
     softbus_init();
 
-    /* Role is fixed at compile time (see file header): -DROLE_FOLLOWER selects
-     * the follower; the default build is the coordinator/gateway. */
-#if defined(ROLE_FOLLOWER)
+    /* Role is fixed at compile time (see file header): -DROLE_NODE selects
+     * the node; the default build is the coordinator/gateway. */
+#if defined(ROLE_NODE)
     g_coord = 0;
 #else
     g_coord = 1;
@@ -189,7 +189,7 @@ void setup() {
         pinMode(LED_PIN, OUTPUT);
         servo.attach(SERVO_PIN);
     }
-    /* follower: CDS_PIN is analog input by default; nothing to init */
+    /* node: CDS_PIN is analog input by default; nothing to init */
 }
 
 void loop() {
@@ -197,6 +197,6 @@ void loop() {
         static uint8_t buf[UART_FRAME_SIZE];
         if (v1_read(buf)) coord_handle(buf);
     } else {
-        follower_serve();
+        node_serve();
     }
 }
