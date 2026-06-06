@@ -20,3 +20,6 @@ CLAUDE.md
 
 # OMC
 .omc/
+
+# Demo recordings (shared out-of-band, not in git — too large for LFS bandwidth)
+docs/video/

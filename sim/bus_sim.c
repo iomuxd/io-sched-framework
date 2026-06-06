@@ -314,8 +314,9 @@ static void sweep_emit(task_t *tasks, int N, int n_crit, double base_util) {
 }
 
 /* Scenario 1: ONE critical stream + best-effort bulk. Static priority gives it
- * absolute precedence, so priority (and EDF) never miss — priority looks ideal,
- * but only because nothing competes with the protected class. */
+ * absolute precedence, so it never misses; EDF holds too in the schedulable
+ * region but domino-collapses near saturation (~96% util: ~68% miss). Priority
+ * looks ideal, but only because nothing competes with the protected class. */
 static void run_sweep(void) {
     fprintf(stderr, "load sweep #1: single critical class\n");
     task_t tasks[1 + 4];

@@ -1,20 +1,20 @@
-/* temp_monitor — polls an analog temperature sensor and converts the raw ADC
- * reading into degrees Celsius. Demonstrates two things the higher-level
- * examples don't: (1) interpreting the response payload into a physical unit
- * (the library returns raw bytes; unit conversion is the client's job), and
- * (2) handling a device that may not be present (ERR_UNKNOWN_DEV) gracefully.
+/* temp_monitor — polls the LM35 temperature sensor (DEV_TEMP, A1 on the node)
+ * and converts the raw ADC reading into degrees Celsius. Demonstrates two
+ * things the higher-level examples don't: (1) interpreting the response payload
+ * into a physical unit (the library returns raw bytes; unit conversion is the
+ * client's job), and (2) handling a device that may not be present
+ * (ERR_UNKNOWN_DEV) gracefully.
  *
- * Hardware note: assumes a TMP36-style sensor on DEV_TEMP. The reference
- * firmware only implements LED/CDS/SERVO, so against stock firmware this
- * example reports "device not available" and exits cleanly — which is the
- * point of the error-handling demo. Wire a TMP36 and add DEV_TEMP to
- * firmware/devices.{c,h} to see live readings. */
+ * DEV_TEMP is a *remote* device: the request is forwarded over the single-wire
+ * bus to the node, which does the analogRead(A1) and answers. Against firmware
+ * that doesn't implement it this example reports "device not available" and
+ * exits cleanly — the error-handling half of the demo. */
 #include <stdio.h>
 #include <stdint.h>
 #include <unistd.h>
 #include "iosched.h"
 
-#define DEV_TEMP            0x04
+#define DEV_TEMP            0x06
 #define ITERATIONS          15
 #define DELAY_US            500000
 
@@ -22,11 +22,11 @@
 #define IPC_OK              0x00
 #define IPC_ERR_UNKNOWN_DEV 0x10
 
-/* TMP36: 10 mV/°C with a 500 mV offset at 0 °C, read through a 10-bit ADC on a
+/* LM35: 10 mV/°C, 0 V at 0 °C (no offset), read through a 10-bit ADC on a
  * 5 V reference. raw -> volts -> °C. */
 static float adc_to_celsius(uint16_t raw) {
     float volts = (float)raw * 5.0f / 1023.0f;
-    return (volts - 0.5f) * 100.0f;
+    return volts * 100.0f;
 }
 
 int main(void) {

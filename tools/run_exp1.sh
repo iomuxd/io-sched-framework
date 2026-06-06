@@ -1,5 +1,5 @@
 #!/bin/bash
-# run_exp.sh <port> <policy> [iters] [nbulk]
+# run_exp1.sh <port> <policy> [iters] [nbulk]
 # Starts ioschedd with the given policy, fires one urgent client (pri=9, tight
 # deadline) against N bulk clients (pri=0), waits for them, then SIGINTs the
 # daemon so it prints its scheduling metrics. Compare the urgent client's avg
@@ -18,13 +18,20 @@ echo "================  policy = $POL  ================"
 DPID=$!
 sleep 2.5   # let the daemon reset + the Arduino bootloader finish
 
+# spawn CMD... — run a client with its SUMMARY (stdout) buffered to a temp file
+# (all printed together at the end) while its LIVE log (stderr) streams live.
+SUMS=()
+spawn() { local f; f="$(mktemp)"; SUMS+=("$f"); "$@" >"$f" & PIDS+=($!); }
+
 PIDS=()
-./build/examples/loadgen urgent 9 150 "$ITERS" & PIDS+=($!)
+spawn ./build/examples/loadgen urgent 9 150 "$ITERS"
 for i in $(seq 1 "$NBULK"); do
-    ./build/examples/loadgen "bulk$i" 0 0 "$ITERS" & PIDS+=($!)
+    spawn ./build/examples/loadgen "bulk$i" 0 0 "$ITERS"
 done
 
 for p in "${PIDS[@]}"; do wait "$p"; done
+cat "${SUMS[@]}"; rm -f "${SUMS[@]}"   # summaries grouped at the end, after all live logs
+bash "$(dirname "$0")/_reset_actuators.sh"   # leave all actuators OFF/rest
 sleep 0.3
 kill -INT "$DPID" 2>/dev/null
 wait "$DPID" 2>/dev/null
