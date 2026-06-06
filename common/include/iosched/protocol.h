@@ -24,6 +24,22 @@
 #define STATUS_ERR_CRC          0x03
 #define STATUS_ERR_DEV_TIMEOUT  0x04
 
+// Device IDs (the DEV field on the wire). Firmware mirrors these in
+// firmware/devices.h since the Arduino sketch can't include this header.
+//
+// Two-tier note: IDs forwarded over the single-wire bus must fit the bus
+// frame's 3-bit dev field (see gateway.ino bus_request), so every *remote*
+// device ID must be <= 7. Local (coordinator) devices never touch the bus and
+// have no such limit. Remote = {CDS, STEPPER, RELAY, TEMP} = {2,4,5,6} <= 7.
+#define DEV_LED         0x01    /* local  on coordinator (D8)      */
+#define DEV_CDS         0x02    /* remote on node        (A0)      */
+#define DEV_SERVO       0x03    /* local  on coordinator (D9)      */
+#define DEV_STEPPER     0x04    /* remote on node        (D4-D7)   */
+#define DEV_RELAY       0x05    /* remote on node        (D10)     */
+#define DEV_TEMP        0x06    /* remote on node        (A1, LM35)*/
+#define DEV_LED_SLOW    0x08    /* local  on coordinator (D12)     */
+#define DEV_BUZZER      0x09    /* local  on coordinator (D11)     */
+
 /** UART frame: 8-byte fixed-size packet for serial communication */
 typedef struct __attribute__((packed)) {
     /** Start of frame (UART_SOF: 0xAA) */

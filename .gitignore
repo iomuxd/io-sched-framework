@@ -5,12 +5,9 @@
 *.so
 build/
 
-# Binaries
-daemon/ioschedd
-examples/temp_monitor
-examples/led_controller
-examples/motor_driver
-bench/sched_bench
+# Python
+__pycache__/
+*.pyc
 
 # Editor/IDE
 *.swp

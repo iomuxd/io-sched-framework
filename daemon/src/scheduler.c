@@ -53,6 +53,7 @@ int sched_init(scheduler_t *sched, sched_policy_t policy,
     sched->total_wait_us = 0;
     sched->sink          = NULL;
     sched->sink_ctx      = NULL;
+    sched->registry      = NULL;
 
     if (sched->policy.init != NULL) {
         if (sched->policy.init(sched->policy.ctx))
@@ -113,6 +114,8 @@ int sched_dispatch(scheduler_t *sched) {
     bool    ok     = false;
     uint8_t status = IPC_STATUS_ERR_DEV_TIMEOUT;
 
+    struct timespec t_start, t_end;
+    clock_gettime(CLOCK_MONOTONIC, &t_start);
     for (int i = 0; i < 3; i++) {
         if (serial_send(sched->serial, &frame) >= 0 &&
             serial_recv(sched->serial, &frame, timeout) >= 0) {
@@ -121,6 +124,7 @@ int sched_dispatch(scheduler_t *sched) {
             break;
         }
     }
+    clock_gettime(CLOCK_MONOTONIC, &t_end);
 
     if (!ok) {
         rq_remove(&sched->queue, node);
@@ -144,6 +148,15 @@ int sched_dispatch(scheduler_t *sched) {
                     status,
                     (const uint8_t *)&frame.payload,
                     2);
+    }
+
+    /* Feed the device registry the measured UART round-trip so SJF/SRTF
+     * estimates track reality (EMA). Clamp negatives from clock skew to 0. */
+    if (sched->registry) {
+        long rtt_ns = (t_end.tv_sec  - t_start.tv_sec)  * 1000000000L
+                    + (t_end.tv_nsec - t_start.tv_nsec);
+        if (rtt_ns < 0) rtt_ns = 0;
+        dev_reg_update(sched->registry, node->req->dev, (uint32_t)(rtt_ns / 1000));
     }
 
     /* Compute turnaround time: now − arrival (monotonic, microseconds) */
@@ -170,4 +183,8 @@ int sched_dispatch(scheduler_t *sched) {
 void sched_set_response_sink(scheduler_t *sched, response_sink_t sink, void *ctx) {
     sched->sink = sink;
     sched->sink_ctx = ctx;
+}
+
+void sched_set_registry(scheduler_t *sched, dev_registry_t *reg) {
+    sched->registry = reg;
 }

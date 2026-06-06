@@ -9,6 +9,7 @@ static rq_node_t *fifo_select(request_queue_t *q, void *ctx) {
 /* Create a FIFO policy — no internal state needed. */
 sched_policy_t fifo_policy_create(void) {
     sched_policy_t p = {
+        .id      = POLICY_FIFO,
         .name    = "fifo",
         .init    = NULL,
         .destroy = NULL,
