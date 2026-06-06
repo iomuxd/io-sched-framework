@@ -96,10 +96,58 @@
 - 각 아두이노를 **USB 케이블로 파이에 연결** → 우노는 보통 `/dev/ttyACM0`, `/dev/ttyACM1`로 잡힌다.
 - 파이는 버스에 전기적으로 올라가지 않는다.
   - **TDMA 모드:** 파이는 제어 평면(`bus_config.py`로 슬롯 스케줄 푸시) + 모니터(`bus_monitor.py`).
-  - **게이트웨이 모드:** 파이의 데몬 `ioschedd`가 코디네이터와 v1 UART로 대화하는 호스트.
+  - **게이트웨이 모드:** 파이의 데몬 `ioschedd`가 코디네이터와 v1 UART로 대화하는 호스트. 이 링크는 **USB-serial(간단)** 또는 **파이 GPIO UART 직결(레벨 컨버터, §3-b)** 둘 다 가능.
 - 어느 포트가 어느 보드인지: `ls /dev/ttyACM*`, 또는 한 보드씩 꽂아 확인.
 
 > 플래싱도 파이에서 `arduino-cli`로 한다(아래 각 모드 절 참고). 별도 PC 불필요.
+
+### 3-b. (게이트웨이 모드) 코디네이터 ↔ 파이 직접 GPIO UART — 레벨 컨버터
+
+게이트웨이 모드에서 데몬↔코디네이터 링크를 **USB 대신 파이의 하드웨어 UART로 직결**할 수 있다 (브리지 칩·USB 스택 없는 순수 2선 UART). **펌웨어는 그대로** — 코디네이터는 어차피 D0/D1 하드웨어 USART(`Serial`)로 통신하고 USB는 그걸 보드의 브리지 칩이 실어 나른 것뿐이라, "브리지 대신 파이가 직접 D0/D1에 붙는" 것이다. 결정성은 단선 버스에 있으므로 이 호스트 링크는 비실시간 제어 평면이고 결론은 USB와 동일 — 다만 진짜 UART 배선을 시연할 수 있다.
+
+> ⚠️ **전압 주의:** 파이 GPIO는 3.3V, 우노는 5V. **우노 TX(5V)를 파이 RX(3.3V)에 직결하면 파이가 상한다.** 반드시 레벨 컨버터(보유 중인 4채널 양방향 3.3↔5V 모듈로 충분 — 이름이 "I2C용"이어도 UART 신호 그대로 통과)를 거친다.
+
+**두 보드 연결 구도:** 파이는 **코디네이터(A)에게만** GPIO UART로 붙는다. 노드(B)는 파이와 직접 연결하지 않고 **버스로만** 닿는다 (파이 하드웨어 UART가 1개뿐이고, 노드는 데몬과 대화하지 않으니 호스트 링크가 필요 없다).
+
+```
+파이 ─(GPIO UART·레벨 컨버터)─ 코디네이터 A ══(단선 버스: D2 + 공통 GND + 10kΩ 풀업)══ 노드 B
+        데몬 ↔ A 데이터만           전원 USB/5V                              전원 USB/5V
+```
+
+- 노드(B)는 **전원(USB 또는 외부 5V) + 버스선(D2·GND·풀업, §1)** 만 있으면 된다. 파이로 가는 데이터선 없음.
+- 플래싱은 둘 다 USB로 따로 한다(§5-1; 코디네이터=기본 빌드, 노드=`-DROLE_NODE`). 플래시 후 노드 USB는 전원용으로만.
+
+**배선 (4채널 중 2채널만 사용 — 코디네이터 A ↔ 파이):**
+
+| 레벨 컨버터 | 파이 쪽 (LV=3.3V) | 우노 쪽 (HV=5V) |
+|---|---|---|
+| 전원 | `LV` ← 파이 `3.3V` (물리 pin 1) | `HV` ← 우노 `5V` |
+| 접지 | `GND` ← 파이 `GND` (pin 6) | `GND` ← 우노 `GND` |
+| 채널1 | `LV1` ← 파이 `TXD`/GPIO14 (pin 8) | `HV1` → 우노 `RX`/D0 |
+| 채널2 | `LV2` → 파이 `RXD`/GPIO15 (pin 10) | `HV2` ← 우노 `TX`/D1 |
+
+- **GND 3개(파이·컨버터·우노)를 전부 공통**으로 — 빠지면 통신 불가.
+- **TX↔RX 교차**: 파이 TX→우노 RX, 우노 TX→파이 RX.
+- 노드(보드 B)는 데몬과 직접 안 잇는다 — 버스 너머로만 닿으므로 전원(USB 또는 외부 5V)만 주면 된다.
+
+**파이 UART 활성화 (최초 1회):**
+
+1. `sudo raspi-config` → *Interface Options* → *Serial Port* → "로그인 셸로 쓸까?" **No**, "하드웨어 활성화?" **Yes**.
+2. `/boot/firmware/config.txt`(구버전은 `/boot/config.txt`)에 추가:
+   ```
+   enable_uart=1
+   dtoverlay=disable-bt
+   ```
+   `disable-bt`가 안정적인 PL011 UART를 GPIO14/15에 붙인다(블루투스가 점유하던 것을 분리). 이후 `/dev/serial0` → `ttyAMA0`.
+3. 리부팅 후 확인: `ls -l /dev/serial0`.
+
+**플래싱 주의 (중요):** D0/D1은 USB 부트로더와 공유한다. **스케치 업로드 때는 레벨 컨버터의 D0/D1 두 선을 잠깐 빼라**(안 그러면 업로드 실패/충돌). 순서: ① USB로 `arduino-cli` 업로드 → ② 컨버터 D0/D1 재연결 → ③ 런타임엔 USB로 시리얼을 보내지 말 것(USB 전원만 OK; 데몬은 `/dev/serial0`을 쓴다).
+
+**실행:**
+```
+./build/ioschedd /dev/serial0 priority    # 기본 포트가 /dev/serial0이라 생략도 가능
+```
+- baud는 양쪽 115200 고정(데몬 `DEFAULT_BAUDRATE` ↔ `gateway.ino`의 `Serial.begin`). **레벨 컨버터에서 프레임이 깨지면**(저가 BSS138 모듈은 115200이 빡빡할 수 있음) 양쪽 baud를 함께 낮춰라 — `daemon/src/main.c`의 `DEFAULT_BAUDRATE`와 `firmware/gateway/gateway.ino`의 `Serial.begin()`을 같은 값(예: 57600/9600)으로.
 
 ---
 
@@ -153,11 +201,11 @@ arduino-cli upload  --fqbn arduino:avr:uno -p /dev/ttyACM1 firmware/gateway
 
 ### 5-2. 실행 (파이의 데몬)
 
-데몬을 코디네이터(A)가 잡힌 포트에 붙여 띄운다. **정책은 시작 시 인자로 정해지며 런타임에 못 바꾼다** (`ioschedd <port> <policy>`; 포트 생략 시 기본 `/dev/ttyUSB0`이므로 우노는 명시 필요).
+데몬을 코디네이터(A) 포트에 붙여 띄운다. **정책은 시작 시 인자로 정해지며 런타임에 못 바꾼다** (`ioschedd <port> <policy>`; 포트 생략 시 기본 `/dev/serial0` = 파이 GPIO UART 직결(§3-b). USB-serial로 붙였으면 `/dev/ttyACM0`(우노)/`/dev/ttyUSB0`(클론)을 명시).
 
 ```
-make                                 # ioschedd, 예제, 라이브러리 빌드 (CMake 아님, Makefile)
-./build/ioschedd /dev/ttyACM0 priority
+make                                      # ioschedd, 예제, 라이브러리 빌드 (CMake 아님, Makefile)
+./build/ioschedd /dev/serial0 priority    # GPIO UART 직결(§3-b). USB면 /dev/ttyACM0
 ```
 
 - 정책: `fifo`, `priority`, `edf`, `rr`(=`round_robin`), `sjf`, `srtf`. 모르는 이름이면 경고 후 fifo로 폴백. 이 환경에선 SRTF==SJF.
@@ -187,7 +235,8 @@ make sweep    # sweep.png 생성 — 과부하에서 priority는 평탄, EDF 등
 - **(TDMA) node가 동기 안 됨**: coordinator가 먼저 켜져 비콘을 쏘고 있어야 한다. 전원/부팅 순서 확인. `bus_config.py`의 CFG 확인 에코가 떴는지 확인.
 - **(TDMA) 노드가 컴파일 기본값으로 감**: 부팅 후 8초 안에 파이가 CFG를 못 보냄. `bus_config.py`를 노드 리셋 직후 실행했는지, 포트 순서가 맞는지 확인.
 - **(게이트웨이) DEV_CDS만 타임아웃**: 버스/풀업/GND 공통 확인, 노드가 `-DROLE_NODE`로 올라갔는지 확인.
-- **(게이트웨이) 데몬이 포트를 못 엶**: 기본 포트가 `/dev/ttyUSB0`이다. 우노는 `/dev/ttyACM0`이므로 인자로 명시.
+- **(게이트웨이) 데몬이 포트를 못 엶**: 기본 포트는 이제 `/dev/serial0`(파이 GPIO UART). USB-serial로 붙였으면 `/dev/ttyACM0`(우노)/`/dev/ttyUSB0`(클론)을 인자로 명시. GPIO UART인데 안 열리면 §3-b의 파이 UART 활성화(`raspi-config` + `enable_uart`/`disable-bt` + 리부팅)를 확인.
+- **(게이트웨이 UART) 프레임 깨짐**: 레벨 컨버터가 115200을 못 버티면 데몬/펌웨어 baud를 함께 낮춰라(§3-b). 우노 TX→파이 RX가 레벨 시프트를 거치는지(직결 금지), GND가 공통인지 확인.
 - **버스가 계속 LOW**: 풀업(10kΩ) 연결 확인, GND 공통 확인.
 - **servo 떨림(TDMA)**: 버스 송신(~8ms 블로킹)이 control 태스크를 잠깐 밀어서 생기는 지터 — 정상이며 측정 대상(보고서의 실시간 분석 포인트).
 

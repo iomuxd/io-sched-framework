@@ -27,6 +27,20 @@ int io_wait(iosched_handle_t *h, uint32_t req_id,
             uint8_t *out_status,
             void *out_payload, uint16_t *inout_payl_len);
 
+/* Block until the NEXT response arrives, whatever its req_id (open-loop drain).
+ * Unlike io_wait this does not match a specific req_id — it reports whichever
+ * response the daemon sent next via *out_req_id, so a caller with many requests
+ * outstanding can match it against its own submit-time table. Call only when the
+ * socket is readable (e.g. after poll()) to avoid blocking. Same payload-copy
+ * semantics as io_wait. Returns 0 on success, -1 on transport/protocol error. */
+int io_recv(iosched_handle_t *h, uint32_t *out_req_id,
+            uint8_t *out_status,
+            void *out_payload, uint16_t *inout_payl_len);
+
+/* Underlying Unix-socket fd, for poll()/select() in open-loop clients that
+ * interleave io_submit with io_recv. Returns -1 if h is NULL. Do not close it. */
+int io_fd(iosched_handle_t *h);
+
 /* Sync wrappers: submit + wait. Returns IPC STATUS code (0 = OK), -1 on transport error. */
 int io_read(iosched_handle_t *h, uint8_t dev, uint16_t *out_value);
 int io_write(iosched_handle_t *h, uint8_t dev, uint16_t value);

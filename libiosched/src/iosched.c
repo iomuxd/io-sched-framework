@@ -121,11 +121,14 @@ int io_submit(iosched_handle_t *h,
     return 0;
 }
 
-int io_wait(iosched_handle_t *h, uint32_t req_id,
-            uint8_t *out_status,
-            void *out_payload, uint16_t *inout_payl_len) {
-    if (h == NULL || out_status == NULL) return -1;
-
+/* Read one IPC_IO_RESPONSE frame: its req_id, status, and up to *inout_payl_len
+ * payload bytes (any overflow is drained so the stream stays framed). Shared by
+ * io_wait (matches a req_id) and io_recv (reports whatever arrived). Unlike the
+ * old inline io_wait, the payload is always drained even on a non-matching frame
+ * — required once more than one request can be outstanding. Returns 0 / -1. */
+static int recv_response(iosched_handle_t *h, uint32_t *out_req_id,
+                         uint8_t *out_status,
+                         void *out_payload, uint16_t *inout_payl_len) {
     ipc_header_t hdr;
     if (read_exact(h->fd, &hdr, sizeof(hdr)) < 0) return -1;
     if (hdr.type != IPC_IO_RESPONSE) return -1;
@@ -136,10 +139,6 @@ int io_wait(iosched_handle_t *h, uint32_t req_id,
     if (read_exact(h->fd, &r_req_id,   sizeof(r_req_id))   < 0) return -1;
     if (read_exact(h->fd, &r_status,   sizeof(r_status))   < 0) return -1;
     if (read_exact(h->fd, &r_payl_len, sizeof(r_payl_len)) < 0) return -1;
-
-    if (r_req_id != req_id) return -1;
-
-    *out_status = r_status;
 
     if (r_payl_len > 0) {
         uint16_t copy = (inout_payl_len && *inout_payl_len < r_payl_len)
@@ -161,7 +160,31 @@ int io_wait(iosched_handle_t *h, uint32_t req_id,
         *inout_payl_len = 0;
     }
 
+    if (out_req_id) *out_req_id = r_req_id;
+    *out_status = r_status;
     return 0;
+}
+
+int io_wait(iosched_handle_t *h, uint32_t req_id,
+            uint8_t *out_status,
+            void *out_payload, uint16_t *inout_payl_len) {
+    if (h == NULL || out_status == NULL) return -1;
+
+    uint32_t r_req_id;
+    if (recv_response(h, &r_req_id, out_status, out_payload, inout_payl_len) < 0)
+        return -1;
+    return (r_req_id == req_id) ? 0 : -1;
+}
+
+int io_recv(iosched_handle_t *h, uint32_t *out_req_id,
+            uint8_t *out_status,
+            void *out_payload, uint16_t *inout_payl_len) {
+    if (h == NULL || out_req_id == NULL || out_status == NULL) return -1;
+    return recv_response(h, out_req_id, out_status, out_payload, inout_payl_len);
+}
+
+int io_fd(iosched_handle_t *h) {
+    return h ? h->fd : -1;
 }
 
 int io_write(iosched_handle_t *h, uint8_t dev, uint16_t value) {

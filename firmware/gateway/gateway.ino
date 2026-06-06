@@ -33,19 +33,54 @@
 #define UART_FRAME_SIZE 8
 
 #define CMD_READ        0x01
+#define CMD_WRITE       0x02
 #define CMD_PING        0x03
 
 #define STATUS_OK               0x00
 #define STATUS_ERR_UNKNOWN_DEV  0x01
 #define STATUS_ERR_DEV_TIMEOUT  0x04
 
-#define DEV_LED         0x01      /* local on coordinator (D8)  */
-#define DEV_CDS         0x02      /* remote on node  (A0)   */
-#define DEV_SERVO       0x03      /* local on coordinator (D9)  */
+/* DEV_* mirror of common/include/iosched/protocol.h (Arduino can't include it).
+ * Remote devices are forwarded over the bus, which carries dev in 3 bits, so
+ * every remote ID must be <= 7. Local IDs are unconstrained. */
+#define DEV_LED         0x01      /* local  on coordinator (D8)      */
+#define DEV_CDS         0x02      /* remote on node        (A0)      */
+#define DEV_SERVO       0x03      /* local  on coordinator (D9)      */
+#define DEV_STEPPER     0x04      /* remote on node        (D4-D7)   */
+#define DEV_RELAY       0x05      /* remote on node        (D10)     */
+#define DEV_TEMP        0x06      /* remote on node        (A1, LM35)*/
+#define DEV_LED_SLOW    0x08      /* local  on coordinator (D12)     */
+#define DEV_BUZZER      0x09      /* local  on coordinator (D11)     */
 
-#define LED_PIN         8
-#define SERVO_PIN       9
-#define CDS_PIN         A0
+/* ---- pin map (mirrors docs/wiring-guide.md / unified-device-plan §1) ----- */
+#define LED_PIN         8         /* coordinator: fast LED           */
+#define SERVO_PIN       9         /* coordinator: servo signal       */
+#define RELAY_PIN       10        /* node: relay module IN           */
+#define BUZZER_PIN      11        /* coordinator: active buzzer +    */
+#define LED_SLOW_PIN    12        /* coordinator: slow LED           */
+#define CDS_PIN         A0        /* node: CdS divider               */
+#define TEMP_PIN        A1        /* node: LM35 Vout                 */
+static const uint8_t STEP_PINS[4] = {4, 5, 6, 7};  /* node: ULN2003 IN1-IN4 */
+
+/* Stepper (28BYJ-48 over ULN2003). v1 is BLOCKING, so a request must finish
+ * inside the bus response window: cap the steps moved per request. Larger
+ * rotations are driven by the daemon issuing repeated requests. (v2 would push
+ * this onto the node's EDF RTOS as an async task — see unified-device-plan §4.)
+ * Bus val (11 bits) encodes the move as: bit10 = direction, bits0-9 = steps. */
+#define STEP_DIR_BIT    0x0400
+#define STEP_COUNT_MASK 0x03FF
+#define STEP_MAX        16
+#define STEP_DELAY_MS   2
+
+/* Coordinator's per-try bus receive window (see bus_request). It must cover the
+ * worst-case node processing — the BLOCKING stepper move — plus the CMD/RESP
+ * frame transfers (~8 ms each). Enforce that coupling at compile time so
+ * STEP_MAX/STEP_DELAY_MS and the window can't silently drift apart and make a
+ * healthy node look dead. */
+#define BUS_RECV_WINDOW_US 60000UL
+static_assert((unsigned long)STEP_MAX * STEP_DELAY_MS * 1000UL + 20000UL
+              <= BUS_RECV_WINDOW_US,
+              "stepper blocking move + frame overhead exceeds bus recv window");
 
 /* ---- bus command/response framing (on top of bus_frame_t) ---------------- */
 #define BUS_KIND_CMD    0x30
@@ -102,9 +137,16 @@ static bool bus_request(uint8_t seq, uint8_t cmd, uint8_t dev, uint16_t val,
                            (val & 0x07FF));
     softbus_send_frame(&f);                /* ~8.3 ms, then we listen         */
 
-    /* The node processes (~hundreds of us) then replies; give it room. */
+    /* The node processes then replies. The window must cover the WORST-CASE
+     * node processing time, because softbus_recv_frame returns idle (r==0)
+     * when the window elapses with the line quiet, and we break on idle. A
+     * fast device (CdS/temp/relay) replies in <1 ms; the BLOCKING stepper move
+     * holds the line quiet for STEP_MAX*STEP_DELAY_MS (~32 ms) before its RESP,
+     * so 30 ms would expire mid-move and look like a dead node. 60 ms covers
+     * the stepper with margin and is harmless for fast devices (recv returns as
+     * soon as the frame arrives). */
     for (uint8_t tries = 0; tries < 3; tries++) {
-        int8_t r = softbus_recv_frame(&f, 30000UL);   /* 30 ms window         */
+        int8_t r = softbus_recv_frame(&f, BUS_RECV_WINDOW_US);  /* see define   */
         if (r == 1 && (f.klass & BUS_KIND_MASK) == BUS_KIND_RESP && f.seq == seq) {
             *out_status = f.klass & BUS_CLASS_MASK;
             *out_val    = f.payload;
@@ -124,15 +166,29 @@ static void coord_handle(const uint8_t *fr) {
     if (cmd == CMD_PING) { v1_reply(seq, dev, STATUS_OK, 0); return; }
 
     switch (dev) {
-        case DEV_LED:                      /* local actuator */
+        /* ---- local actuators/sensors (executed here, no bus) ------------- */
+        case DEV_LED:
             digitalWrite(LED_PIN, pay ? HIGH : LOW);
             v1_reply(seq, dev, STATUS_OK, 0);
             break;
-        case DEV_SERVO:                    /* local actuator */
+        case DEV_SERVO:
             servo.write((int)(pay > 180 ? 180 : pay));
             v1_reply(seq, dev, STATUS_OK, 0);
             break;
-        case DEV_CDS: {                    /* remote: goes over the bus */
+        case DEV_LED_SLOW:
+            digitalWrite(LED_SLOW_PIN, pay ? HIGH : LOW);
+            v1_reply(seq, dev, STATUS_OK, 0);
+            break;
+        case DEV_BUZZER:
+            digitalWrite(BUZZER_PIN, pay ? HIGH : LOW);
+            v1_reply(seq, dev, STATUS_OK, 0);
+            break;
+
+        /* ---- remote devices: forward over the single-wire bus ------------ */
+        case DEV_CDS:
+        case DEV_TEMP:
+        case DEV_RELAY:
+        case DEV_STEPPER: {
             /* bus_request fills st/val on success; on failure they keep these
              * defaults, so a single reply path covers both outcomes. */
             uint8_t  st  = STATUS_ERR_DEV_TIMEOUT;
@@ -141,10 +197,34 @@ static void coord_handle(const uint8_t *fr) {
             v1_reply(seq, dev, st, val);
             break;
         }
+
         default:
             v1_reply(seq, dev, STATUS_ERR_UNKNOWN_DEV, 0);
             break;
     }
+}
+
+/* ===== node: device execution ========================================= */
+
+/* Half-step sequence for the 28BYJ-48 over a ULN2003 (IN1..IN4 on STEP_PINS).
+ * Each nibble bit p drives STEP_PINS[p]; phase persists across calls so
+ * consecutive moves continue smoothly. Coils are de-energised after the move
+ * (the 28BYJ-48 overheats if left holding). */
+static void stepper_move(uint8_t dir, uint16_t steps) {
+    static const uint8_t SEQ[8] = {
+        0x1, 0x3, 0x2, 0x6, 0x4, 0xC, 0x8, 0x9
+    };
+    static int phase = 0;
+    if (steps > STEP_MAX) steps = STEP_MAX;       /* v1 blocking cap */
+    for (uint16_t i = 0; i < steps; i++) {
+        phase = (phase + (dir ? -1 : 1)) & 0x07;
+        uint8_t m = SEQ[phase];
+        for (uint8_t p = 0; p < 4; p++)
+            digitalWrite(STEP_PINS[p], (m >> p) & 1);
+        delay(STEP_DELAY_MS);
+    }
+    for (uint8_t p = 0; p < 4; p++)
+        digitalWrite(STEP_PINS[p], LOW);          /* de-energise */
 }
 
 /* ===== node: answer bus commands ===================================== */
@@ -157,11 +237,18 @@ static void node_serve(void) {
 
     uint8_t  cmd = (f.payload >> 14) & 0x03;
     uint8_t  dev = (f.payload >> 11) & 0x07;
+    uint16_t arg = f.payload & 0x07FF;             /* 11-bit command value    */
     uint8_t  status = STATUS_OK;
     uint16_t val = 0;
 
     if (cmd == CMD_READ && dev == DEV_CDS)
         val = (uint16_t)analogRead(CDS_PIN);
+    else if (cmd == CMD_READ && dev == DEV_TEMP)
+        val = (uint16_t)analogRead(TEMP_PIN);
+    else if (cmd == CMD_WRITE && dev == DEV_RELAY)
+        digitalWrite(RELAY_PIN, arg ? HIGH : LOW);
+    else if (cmd == CMD_WRITE && dev == DEV_STEPPER)
+        stepper_move((arg & STEP_DIR_BIT) ? 1 : 0, arg & STEP_COUNT_MASK);
     else
         status = STATUS_ERR_UNKNOWN_DEV;
 
@@ -187,9 +274,18 @@ void setup() {
 
     if (g_coord) {
         pinMode(LED_PIN, OUTPUT);
+        pinMode(LED_SLOW_PIN, OUTPUT);
+        pinMode(BUZZER_PIN, OUTPUT);
         servo.attach(SERVO_PIN);
+    } else {
+        for (uint8_t p = 0; p < 4; p++) {
+            pinMode(STEP_PINS[p], OUTPUT);
+            digitalWrite(STEP_PINS[p], LOW);
+        }
+        pinMode(RELAY_PIN, OUTPUT);
+        digitalWrite(RELAY_PIN, LOW);
+        /* CDS_PIN (A0) / TEMP_PIN (A1) are analog inputs by default */
     }
-    /* node: CDS_PIN is analog input by default; nothing to init */
 }
 
 void loop() {

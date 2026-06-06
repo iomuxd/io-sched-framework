@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Plot the hardware policy experiment (tools/policy_bench.sh output).
+"""Plot the hardware policy experiment (tools/policy_bench1.sh output).
 
-    python3 tools/plot_policy.py policy.csv out.png
+    python3 tools/plot_policy1.py policy.csv out.png
 
 Left panel: an urgent client's latency vs the bulk clients', per policy — the
 priority/EDF policies jump the urgent request ahead so its latency collapses
@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 src = sys.argv[1] if len(sys.argv) > 1 else "policy.csv"
-out = sys.argv[2] if len(sys.argv) > 2 else "policy_hw.png"
+out = sys.argv[2] if len(sys.argv) > 2 else "1_priority.png"
 
 rows = list(csv.DictReader(open(src)))
 pol = [r["policy"] for r in rows]

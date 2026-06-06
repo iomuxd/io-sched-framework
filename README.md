@@ -54,10 +54,12 @@ with `arduino-cli` (see the per-sketch headers and `docs/wiring-guide.md`).
 ```sh
 ./build/ioschedd <serial_port> <policy>
 # e.g.
-./build/ioschedd /dev/ttyACM0 priority
+./build/ioschedd /dev/serial0 priority
 ```
 
-`<serial_port>` defaults to `/dev/ttyUSB0`; `<policy>` is one of
+`<serial_port>` defaults to `/dev/serial0` (the Pi's GPIO UART to the coordinator
+via a 3.3/5V level shifter — see `docs/wiring-guide.md` §3-b; pass `/dev/ttyACM0`
+or `/dev/ttyUSB0` instead for a USB-serial link); `<policy>` is one of
 `fifo | priority | sjf | srtf | edf | rr` (defaults to `fifo`; an unknown name
 falls back to FIFO). On `SIGINT`/`SIGTERM` the daemon prints its scheduling
 metrics — request count and average turnaround time — which is how policies are
@@ -118,8 +120,8 @@ io-sched-framework/
 ├── tools/                            # Raspberry Pi control plane + experiment harness
 │   ├── bus_config.py                 #   computes the TDMA schedule (EDF) and pushes CFG
 │   ├── bus_monitor.py                #   aggregates per-node telemetry from USB
-│   ├── run_exp.sh  policy_bench.sh   #   on-hardware urgent-vs-bulk policy experiment
-│   └── plot_policy.py                #   -> docs/img/policy_hw.png
+│   ├── run_exp1..4.sh policy_bench1..4.sh  # 4 on-hardware policy experiments
+│   └── plot_policy1..4.py            #   -> docs/img/{1_priority,2_overload,3_schedulability,4_mixed}.png
 │
 ├── bench/  sched_bench.c  plot.py    # offline policy benchmark
 ├── tests/  test_runner.c             # unit tests (make test)
@@ -188,12 +190,12 @@ Timer2 ISR running to keep the TDMA slot clock).
   code the daemon does. The load sweep shows static **priority** staying flat
   (robust) while EDF and others collapse under overload; `plot_sweep.py`
   renders `sim/sweep.png` and `sim/sweep2.png`.
-- **On-hardware experiment** (`tools/policy_bench.sh` → `tools/run_exp.sh` +
-  `examples/loadgen.c`) — runs one urgent client against several bulk clients
-  through the full two-tier system for every policy, then `tools/plot_policy.py`
-  produces `docs/img/policy_hw.png`. Priority/EDF cut the urgent client's
-  latency roughly 2.3×; SJF and SRTF behave identically under uniform service
-  time.
+- **On-hardware experiments** (`tools/policy_bench1..4.sh` → `run_exp1..4.sh` +
+  `examples/loadgen.c` closed-loop / `loadgen_open.c` open-loop) — four experiments
+  through the full two-tier system, `plot_policy1..4.py` → `docs/img/N_*.png`:
+  (1) priority cuts an urgent client's latency ~2.4× (SJF==SRTF under uniform
+  service); (2) open-loop overload — FIFO/RR miss deadlines, priority/EDF hold;
+  (3) non-preemptive schedulability, EDF vs Rate-Monotonic; (4) an 8-device live demo.
 
 ## Documentation
 

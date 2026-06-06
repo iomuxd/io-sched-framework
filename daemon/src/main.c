@@ -6,7 +6,10 @@
 #include "daemon/client_handler.h"
 #include "daemon/device_registry.h"
 
-#define DEFAULT_SERIAL_PORT "/dev/ttyUSB0"
+/* Default = the Pi's GPIO UART (gateway mode: coordinator on D0/D1 via a
+ * 3.3/5V level shifter). Pass an explicit port for USB-serial instead, e.g.
+ * /dev/ttyACM0 (genuine Uno) or /dev/ttyUSB0 (CH340 clone). */
+#define DEFAULT_SERIAL_PORT "/dev/serial0"
 #define DEFAULT_BAUDRATE    115200
 #define DEFAULT_QUEUE_CAP   64
 #define DEV_REG_CAP         16
@@ -64,9 +67,18 @@ int main(int argc, char *argv[]) {
         serial_close(&serial);
         return 1;
     }
-    dev_reg_add(&reg, DEV_LED,   "led",   1000);
-    dev_reg_add(&reg, DEV_CDS,   "cds",   1500);
-    dev_reg_add(&reg, DEV_SERVO, "servo", 2000);
+    /* Local (coordinator) devices: USB round-trip only. */
+    dev_reg_add(&reg, DEV_LED,      "led",      1000);
+    dev_reg_add(&reg, DEV_SERVO,    "servo",    2000);
+    dev_reg_add(&reg, DEV_LED_SLOW, "led_slow", 1000);
+    dev_reg_add(&reg, DEV_BUZZER,   "buzzer",   1000);
+    /* Remote (node) devices: pay the extra single-wire bus round-trip, so
+     * their service-time estimates start higher. Stepper blocks on the node
+     * while it moves, so it is the slowest. */
+    dev_reg_add(&reg, DEV_CDS,      "cds",      1500);
+    dev_reg_add(&reg, DEV_TEMP,     "temp",     1500);
+    dev_reg_add(&reg, DEV_RELAY,    "relay",    1500);
+    dev_reg_add(&reg, DEV_STEPPER,  "stepper",  40000);
 
     sched_policy_t policy = select_policy(pol_arg, &reg);
 
